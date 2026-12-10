@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="ko" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Personal Research Toolkit — 고고학·역사학 연구자료 관리 모듈</title>
+  <link rel="stylesheet" href="src/css/styles.css">
+</head>
+<body>
+  <header class="app-header">
+    <div class="brand">
+      <div class="brand-mark" aria-hidden="true">PRT</div>
+      <div>
+        <h1 class="brand-title">Personal Research Toolkit — 독립형 연구자료 관리 모듈</h1>
+        <div class="brand-sub">고고학·역사학 로컬 서지 · 인용 그래프 · 유적/편년 GIS · 문헌 검토 매트릭스</div>
+      </div>
+    </div>
+    <div class="header-actions">
+      <button type="button" class="btn btn-primary" id="btn-open-import">자료 가져오기</button>
+      <button type="button" class="btn btn-accent" id="btn-open-export">내보내기 (AI OS · Zotero · QGIS)</button>
+      <button type="button" class="btn" id="btn-toggle-theme">테마</button>
+    </div>
+  </header>
+
+  <div class="safety-banner" role="status">
+    <div>
+      <strong>개인 비공개 로컬 연구 전용</strong> — 브라우저 로컬 메모리에서만 동작하며 외부 서버·유료 API·AI 호출·원본 삭제 없이 안전하게 처리됩니다.
+    </div>
+    <div class="pill-group">
+      <span class="pill pill-accent">비공개 개인용 (GitHub 미공개)</span>
+      <span class="pill pill-accent">오프라인 · 무서버</span>
+      <span class="pill" id="dataset-badge">합성 데이터 (CSV+RIS+BibTeX+CSL-JSON)</span>
+    </div>
+  </div>
+
+  <nav class="mobile-tabs" id="mobile-nav" aria-label="모바일 탐색"></nav>
+
+  <div class="app-shell">
+    <aside class="sidebar" aria-label="연구 워크스페이스">
+      <section class="panel">
+        <h2 class="panel-title">연구 워크스페이스</h2>
+        <div class="nav-list" id="desktop-nav"></div>
+      </section>
+
+      <section class="panel">
+        <h2 class="panel-title">합성 데이터 빠른 로드</h2>
+        <div style="display:flex; flex-direction:column; gap:6px;">
+          <button type="button" class="btn btn-sm" data-sample="all">전체 통합 샘플 (9건)</button>
+          <button type="button" class="btn btn-sm" data-sample="csv">CSV 샘플</button>
+          <button type="button" class="btn btn-sm" data-sample="ris">RIS 샘플</button>
+          <button type="button" class="btn btn-sm" data-sample="bib">BibTeX 샘플</button>
+          <button type="button" class="btn btn-sm" data-sample="json">Zotero CSL-JSON 샘플</button>
+          <button type="button" class="btn btn-sm" id="btn-reset-local">로컬 편집 상태 초기화</button>
+        </div>
+      </section>
+    </aside>
+
+    <main id="main-content" aria-live="polite"></main>
+  </div>
+
+  <!-- Import Modal -->
+  <div class="modal-backdrop" id="modal-import" role="dialog" aria-modal="true" aria-labelledby="import-title">
+    <div class="modal">
+      <div class="modal-header">
+        <h2 id="import-title">연구자료 가져오기 (Excel · CSV · RIS · BibTeX · JSON)</h2>
+        <button type="button" class="btn btn-sm" data-close-modal="modal-import">닫기</button>
+      </div>
+      <p style="margin-top:0; font-size:13px; color:var(--text-muted);">
+        Excel(<code>.xlsx</code>), <code>.csv</code>, <code>.ris</code>, <code>.bib</code>, Zotero CSL-JSON 또는 연구 JSON v1(<code>.json</code>) 파일을 선택하거나 드래그하세요.
+      </p>
+      <div class="dropzone" id="file-dropzone" tabindex="0">
+        <p style="margin:0 0 6px; font-weight:700;">여기에 .xlsx, .csv, .ris, .bib, .json 파일을 드래그하거나 클릭하세요</p>
+        <p style="margin:0; font-size:12px; color:var(--text-subtle);">다중 파일 동시 가져오기 및 자동 서지 중복 탐지 지원</p>
+        <input type="file" id="file-input" accept=".xlsx,.csv,.ris,.bib,.json" multiple hidden>
+      </div>
+      <div style="display:flex; gap:12px; margin-top:12px; font-size:13px;">
+        <label><input type="radio" name="import-mode" value="append" checked> 기존 자료에 병합 (중복 탐지)</label>
+        <label><input type="radio" name="import-mode" value="replace"> 현재 세션 교체</label>
+      </div>
+      <div id="import-log" style="margin-top:10px; font-size:12.5px; color:var(--text-muted);"></div>
+    </div>
+  </div>
+
+  <!-- Synthesis Note Edit Modal -->
+  <div class="modal-backdrop" id="modal-synthesis" role="dialog" aria-modal="true" aria-labelledby="syn-title">
+    <div class="modal">
+      <div class="modal-header">
+        <h2 id="syn-title">논문 핵심 분석 기록 (주장 · 근거 · 연구 방법 · 한계)</h2>
+        <button type="button" class="btn btn-sm" data-close-modal="modal-synthesis">닫기</button>
+      </div>
+      <form id="form-synthesis">
+        <input type="hidden" name="paperId" id="syn-paper-id">
+        <div id="syn-paper-label" style="font-weight:700; margin-bottom:10px; font-size:14px;"></div>
+        <div class="form-field" style="margin-bottom:8px;">
+          <label>핵심 주장 (Claims)</label>
+          <textarea class="textarea" name="claims" id="syn-claims" rows="2"></textarea>
+        </div>
+        <div class="form-field" style="margin-bottom:8px;">
+          <label>근거 및 자료 (Evidence)</label>
+          <textarea class="textarea" name="evidence" id="syn-evidence" rows="2"></textarea>
+        </div>
+        <div class="form-field" style="margin-bottom:8px;">
+          <label>연구 방법 (Methods)</label>
+          <textarea class="textarea" name="methods" id="syn-methods" rows="2"></textarea>
+        </div>
+        <div class="form-field" style="margin-bottom:12px;">
+          <label>한계 및 비평 (Limitations)</label>
+          <textarea class="textarea" name="limitations" id="syn-limitations" rows="2"></textarea>
+        </div>
+        <button type="submit" class="btn btn-primary">로컬 저장 (원본 파일 미변경)</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- Export Modal -->
+  <div class="modal-backdrop" id="modal-export" role="dialog" aria-modal="true" aria-labelledby="export-title">
+    <div class="modal">
+      <div class="modal-header">
+        <h2 id="export-title">통합 내보내기 (연구 JSON · Zotero · QGIS)</h2>
+        <button type="button" class="btn btn-sm" data-close-modal="modal-export">닫기</button>
+      </div>
+      <div style="display:flex; gap:6px; flex-wrap:wrap; margin-bottom:10px;">
+        <button type="button" class="btn btn-sm btn-primary" data-export-kind="paios">연구 JSON (v1)</button>
+        <button type="button" class="btn btn-sm" data-export-kind="csl">Zotero CSL-JSON</button>
+        <button type="button" class="btn btn-sm" data-export-kind="ris">Zotero RIS (.ris)</button>
+        <button type="button" class="btn btn-sm" data-export-kind="bib">BibTeX (.bib)</button>
+        <button type="button" class="btn btn-sm" data-export-kind="qgis_geojson">QGIS GeoJSON</button>
+        <button type="button" class="btn btn-sm" data-export-kind="qgis_csv">QGIS CSV</button>
+      </div>
+      <div style="display:flex; gap:8px; margin-bottom:10px;">
+        <button type="button" class="btn btn-accent btn-sm" id="btn-download-export">현재 형식 다운로드</button>
+        <button type="button" class="btn btn-sm" id="btn-copy-export">클립보드 복사</button>
+      </div>
+      <pre class="code-preview" id="export-preview"></pre>
+    </div>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <!-- Zero-server UMD scripts -->
+  <script defer src="src/js/xlsx-reader.js"></script>
+  <script defer src="src/js/bib-parsers.js"></script>
+  <script defer src="src/js/bib-dedup.js"></script>
+  <script defer src="src/js/research-engine.js"></script>
+  <script defer src="src/js/sample-data.js"></script>
+  <script defer src="src/js/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,46 @@
+[
+  {
+    "id": "csl_synth_07",
+    "type": "article-journal",
+    "title": "Bayesian Radiocarbon Modeling for Synthetic Bronze Age Settlements",
+    "author": [
+      {
+        "family": "Synthetic",
+        "given": "Alex"
+      },
+      {
+        "family": "Kim",
+        "given": "Gasang"
+      }
+    ],
+    "issued": {
+      "date-parts": [
+        [
+          2026
+        ]
+      ]
+    },
+    "container-title": "Journal of Synthetic Archaeology",
+    "volume": "14",
+    "issue": "1",
+    "page": "12-34",
+    "DOI": "10.9999/synth.2026.007",
+    "topic": "편년·연대측정",
+    "region": "충청권",
+    "period": "청동기",
+    "siteNames": [
+      "가상리 청동기 취락 유적"
+    ],
+    "keywords": [
+      "방사성탄소",
+      "베이지안",
+      "IntCal20",
+      "청동기",
+      "편년"
+    ],
+    "claims": "베이지안 층위 모델링을 적용하면 청동기 전기-중기 전환 구간의 연대 폭을 약 40% 축소할 수 있다.",
+    "evidence": "합성 탄화곡물 시료 18건의 AMS 연대 및 중복 주거지 층위 선후관계",
+    "methods": "AMS 방사성탄소연대 측정, OxCal 스타일 베이지안 위상 모델링",
+    "limitations": "목탄 시료의 고목 효과(old-wood effect) 보정 가정이 결과에 민감함"
+  }
+]

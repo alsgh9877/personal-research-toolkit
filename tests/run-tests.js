@@ -1,0 +1,239 @@
+#!/usr/bin/env node
+/**
+ * Personal Research Toolkit — Local Archaeology & History Research Manager
+ * Automated Unit, Integration & Policy Compliance Test Suite
+ * Zero external npm dependencies (Node.js built-in assert, fs, path, zlib).
+ */
+'use strict';
+
+const assert = require('assert');
+const fs = require('fs');
+const path = require('path');
+
+const ROOT = path.resolve(__dirname, '..');
+const BibParsers = require(path.join(ROOT, 'src/js/bib-parsers.js'));
+const BibDedup = require(path.join(ROOT, 'src/js/bib-dedup.js'));
+const ResearchEngine = require(path.join(ROOT, 'src/js/research-engine.js'));
+const SampleData = require(path.join(ROOT, 'src/js/sample-data.js'));
+
+const results = [];
+
+async function runTest(id, name, fn) {
+  const start = Date.now();
+  try {
+    await fn();
+    const durationMs = Date.now() - start;
+    results.push({ id, name, status: 'PASS', durationMs, detail: '' });
+    console.log(`[PASS] ${id} — ${name} (${durationMs}ms)`);
+  } catch (err) {
+    const durationMs = Date.now() - start;
+    results.push({ id, name, status: 'FAIL', durationMs, detail: err.message });
+    console.error(`[FAIL] ${id} — ${name}: ${err.message}`);
+  }
+}
+
+async function main() {
+  // T01: Real Excel (.xlsx) import
+  await runTest('T01', 'Excel (.xlsx) 바이너리 워크북 로컬 파싱 (OOXML 무의존 리더)', async () => {
+    const xlsxBuf = fs.readFileSync(path.join(ROOT, 'samples/research_sample.xlsx'));
+    const res = await BibParsers.parseXlsx(xlsxBuf, 'research_sample.xlsx');
+    assert.strictEqual(res.format, 'xlsx');
+    assert.strictEqual(res.papers.length, 4);
+    assert.strictEqual(res.warnings.length, 0);
+    assert.strictEqual(res.papers[0].region, '충청권');
+    assert.ok(res.papers[0].synthesis.claims.includes('가시권'));
+  });
+
+  // T02: CSV parser
+  await runTest('T02', 'CSV 서지·분석 기록 파싱 (RFC 4180 및 한/영 헤더 매핑)', () => {
+    const res = BibParsers.parseCsv(SampleData.SAMPLE_CSV, 'research_sample.csv');
+    assert.strictEqual(res.format, 'csv');
+    assert.strictEqual(res.papers.length, 4);
+    assert.strictEqual(res.papers[1].period, '신석기');
+    assert.ok(res.papers[1].synthesis.evidence.includes('δ18O'));
+  });
+
+  // T03: RIS parser
+  await runTest('T03', 'RIS 형식 파싱 (Zotero/RISS 표준 태그 및 N1 메타데이터)', () => {
+    const res = BibParsers.parseRis(SampleData.SAMPLE_RIS, 'research_sample.ris');
+    assert.strictEqual(res.format, 'ris');
+    assert.strictEqual(res.papers.length, 2);
+    assert.strictEqual(res.papers[1].topic, '묘제·사회구조');
+    assert.strictEqual(res.papers[1].region, '영남권');
+  });
+
+  // T04: BibTeX parser
+  await runTest('T04', 'BibTeX (.bib) 파싱 (@article, 중첩 중괄호, and 저자 분리)', () => {
+    const res = BibParsers.parseBibtex(SampleData.SAMPLE_BIBTEX, 'research_sample.bib');
+    assert.strictEqual(res.format, 'bibtex');
+    assert.strictEqual(res.papers.length, 2);
+    assert.deepStrictEqual(res.papers[0].authors, ['최예시', '정가설']);
+    assert.strictEqual(res.papers[1].period, '조선시대');
+  });
+
+  // T05: Zotero CSL-JSON parser
+  await runTest('T05', 'Zotero CSL-JSON 파싱 (author 객체, issued date-parts, DOI)', () => {
+    const res = BibParsers.parseJson(SampleData.SAMPLE_CSL_JSON, 'research_sample.json');
+    assert.strictEqual(res.format, 'zotero-csl-json');
+    assert.strictEqual(res.papers.length, 1);
+    assert.strictEqual(res.papers[0].year, 2026);
+    assert.strictEqual(res.papers[0].doi, '10.9999/synth.2026.007');
+    assert.ok(res.papers[0].authors[0].includes('Synthetic'));
+  });
+
+  const mergedPapers = []
+    .concat(BibParsers.parseCsv(SampleData.SAMPLE_CSV, 'research_sample.csv').papers)
+    .concat(BibParsers.parseRis(SampleData.SAMPLE_RIS, 'research_sample.ris').papers)
+    .concat(BibParsers.parseBibtex(SampleData.SAMPLE_BIBTEX, 'research_sample.bib').papers)
+    .concat(BibParsers.parseJson(SampleData.SAMPLE_CSL_JSON, 'research_sample.json').papers);
+
+  const dedup = BibDedup.detectDuplicates(mergedPapers);
+
+  // T06: Bibliographic Duplicate Detection
+  await runTest('T06', '비파괴적 서지정보 중복 탐지 (DOI 일치 + 유사 제목·제1저자·연도 일치)', () => {
+    assert.strictEqual(dedup.papers.length, 9, '원본 레코드 9건이 삭제 없이 보존되어야 함');
+    assert.strictEqual(dedup.stats.duplicateGroupCount, 2);
+    assert.strictEqual(dedup.stats.duplicateRecordCount, 2);
+    assert.strictEqual(dedup.stats.uniquePaperCount, 7);
+
+    const doiGroup = dedup.duplicateGroups.find((g) => g.reason.includes('DOI'));
+    assert.ok(doiGroup, 'DOI 일치 중복 그룹이 탐지되어야 함');
+    assert.ok(doiGroup.mergedKeywords.includes('RIS중복검증'));
+  });
+
+  // T07: Multi-facet Search & Filtering
+  await runTest('T07', '저자·연도·제목·학술지·주제·지역별 다중 검색 및 필터링', () => {
+    const byRegion = ResearchEngine.filterPapers(dedup.papers, { region: '충청권', duplicateFilter: 'unique_only' });
+    assert.strictEqual(byRegion.length, 2);
+
+    const byYear = ResearchEngine.filterPapers(dedup.papers, { yearFrom: 2024, yearTo: 2026, duplicateFilter: 'unique_only' });
+    assert.strictEqual(byYear.length, 4);
+
+    const byQuery = ResearchEngine.filterPapers(dedup.papers, { query: 'XRF', duplicateFilter: 'unique_only' });
+    assert.strictEqual(byQuery.length, 1);
+    assert.strictEqual(byQuery[0].journal, '모의도자사논총');
+  });
+
+  // T08: Paper Synthesis Notes
+  await runTest('T08', '논문별 핵심 주장·근거·연구 방법·한계 구조화 기록 검증', () => {
+    const p1 = dedup.papers.find((p) => p.id === 'p_synth_01');
+    assert.ok(p1.synthesis.claims.length > 10);
+    assert.ok(p1.synthesis.evidence.length > 10);
+    assert.ok(p1.synthesis.methods.length > 10);
+    assert.ok(p1.synthesis.limitations.length > 10);
+  });
+
+  // T09: Citation & Cross-Reference Graph
+  await runTest('T09', '연구자료 간 상호 참조 및 인용 관계 그래프 분석', () => {
+    const graph = ResearchEngine.analyzeCitationGraph(dedup.papers, SampleData.SAMPLE_CITATIONS);
+    assert.strictEqual(graph.edgeCount, 4);
+    assert.strictEqual(graph.rankedHubs[0].id, 'p_synth_01');
+    assert.strictEqual(graph.rankedHubs[0].inDegree, 2);
+    assert.strictEqual(graph.resolvedEdges[0].relationLabel, '방법론 확장 (Extends)');
+  });
+
+  // T10: Site Coordinate & Chronology Validation
+  await runTest('T10', '유적명·지역·좌표(EPSG:4326)·편년 유효성 검증', () => {
+    SampleData.SAMPLE_SITES.forEach((s) => {
+      assert.strictEqual(ResearchEngine.validateSite(s).valid, true);
+    });
+    const invalid = ResearchEngine.validateSite({ siteName: '오류유적', latitude: 120.5, longitude: 127.0 });
+    assert.strictEqual(invalid.valid, false);
+  });
+
+  // T11: QGIS CSV & GeoJSON Export
+  await runTest('T11', 'QGIS용 CSV(UTF-8 BOM) 및 GeoJSON(RFC 7946 Point) 내보내기 검증', () => {
+    const qCsv = ResearchEngine.exportQgisCsv(SampleData.SAMPLE_SITES, dedup.papers);
+    assert.ok(qCsv.startsWith('\uFEFFsite_id,site_name,region'));
+    assert.ok(qCsv.includes('EPSG:4326'));
+    assert.ok(qCsv.includes('가상리 청동기 취락 유적'));
+
+    const geo = ResearchEngine.exportQgisGeoJson(SampleData.SAMPLE_SITES, dedup.papers);
+    assert.strictEqual(geo.type, 'FeatureCollection');
+    assert.strictEqual(geo.features.length, 6);
+    // RFC 7946 coordinate order must be [longitude, latitude]
+    assert.deepStrictEqual(geo.features[0].geometry.coordinates, [127.4892, 36.6421]);
+    assert.strictEqual(geo.features[0].properties.linkedPaperCount, 2);
+  });
+
+  // T12: Topic Literature Review Matrix
+  await runTest('T12', '연구 주제별 문헌 검토 매트릭스 생성 (Markdown · CSV)', () => {
+    const matrix = ResearchEngine.generateLiteratureMatrix(dedup.papers, 'ALL');
+    assert.strictEqual(matrix.totalPapers, 7);
+    assert.strictEqual(matrix.topics.length, 7);
+    assert.ok(matrix.markdown.includes('# 연구 주제별 문헌 검토 매트릭스'));
+    assert.ok(matrix.markdown.includes('| 저자(연도) | 논문 제목 · 학술지 |'));
+    assert.ok(matrix.csv.includes('핵심 주장,근거,연구 방법,한계'));
+  });
+
+  // T13: Zotero & Personal AI OS JSON Compatibility & Round-Trip
+  await runTest('T13', 'Zotero(CSL-JSON·RIS·BibTeX) 및 Personal AI OS JSON(v1) 호환·왕복 검증', () => {
+    const csl = ResearchEngine.exportZoteroCslJson(dedup.papers);
+    assert.strictEqual(csl.length, 7);
+    const reCsl = BibParsers.parseJson(JSON.stringify(csl), 'zotero-csl.json');
+    assert.strictEqual(reCsl.format, 'zotero-csl-json');
+    assert.strictEqual(reCsl.papers.length, 7);
+
+    const risOut = ResearchEngine.exportRis(dedup.papers);
+    const reRis = BibParsers.parseRis(risOut, 'export.ris');
+    assert.strictEqual(reRis.papers.length, 7);
+
+    const bibOut = ResearchEngine.exportBibtex(dedup.papers);
+    const reBib = BibParsers.parseBibtex(bibOut, 'export.bib');
+    assert.strictEqual(reBib.papers.length, 7);
+
+    const paios = ResearchEngine.buildPersonalAiOsResearchExport({
+      papers: dedup.papers,
+      sites: SampleData.SAMPLE_SITES,
+      citations: SampleData.SAMPLE_CITATIONS,
+      duplicateGroups: dedup.duplicateGroups,
+      referenceDate: SampleData.DEFAULT_REFERENCE_DATE
+    });
+    assert.strictEqual(paios.schema, 'personal-ai-os.research.v1');
+    assert.strictEqual(paios.meta.privateResearchOnly, true);
+    assert.strictEqual(paios.meta.publicDistribution, false);
+    assert.strictEqual(paios.meta.externalApiUsed, false);
+
+    const rePaios = BibParsers.parseJson(JSON.stringify(paios), 'paios.json');
+    assert.strictEqual(rePaios.format, 'personal-ai-os-research-json');
+    assert.strictEqual(rePaios.papers.length, 9);
+    assert.strictEqual(rePaios.sites.length, 6);
+    assert.strictEqual(rePaios.citations.length, 4);
+  });
+
+  // T14: Private-use & Zero-Network Policy Audit
+  await runTest('T14', '보안·비공개 원칙 정적 감사 (외부 API·CDN·인증·네트워크 호출 0건)', () => {
+    const files = [
+      'index.html',
+      'src/css/styles.css',
+      'src/js/xlsx-reader.js',
+      'src/js/bib-parsers.js',
+      'src/js/bib-dedup.js',
+      'src/js/research-engine.js',
+      'src/js/sample-data.js',
+      'src/js/app.js'
+    ];
+    const forbidden = [
+      /\bfetch\s*\(/,
+      /\bXMLHttpRequest\b/,
+      /openai\.com|anthropic\.com|generativelanguage\.googleapis\.com/,
+      /Authorization\s*:/i,
+      /cdn\.jsdelivr\.net|unpkg\.com|fonts\.googleapis\.com/
+    ];
+    files.forEach((rel) => {
+      const text = fs.readFileSync(path.join(ROOT, rel), 'utf8');
+      forbidden.forEach((pat) => {
+        assert.strictEqual(pat.test(text), false, `${rel}에서 금지 패턴 발견: ${pat}`);
+      });
+    });
+  });
+
+  const passed = results.filter((r) => r.status === 'PASS').length;
+  const failed = results.filter((r) => r.status === 'FAIL').length;
+  console.log('\n----------------------------------------');
+  console.log(`Total: ${results.length} | Passed: ${passed} | Failed: ${failed}`);
+  console.log('----------------------------------------');
+  if (failed > 0) process.exit(1);
+}
+
+main();
