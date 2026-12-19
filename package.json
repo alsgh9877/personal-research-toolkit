@@ -3,7 +3,6 @@
   "version": "1.0.0",
   "description": "서버·외부 API 없이 브라우저에서 동작하는 고고학·역사학 서지·인용·유적(GIS) 관리 도구",
   "license": "MIT",
-  "private": true,
   "scripts": {
     "test": "node tests/run-tests.js"
   },
