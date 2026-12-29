@@ -101,6 +101,27 @@ async function main() {
     assert.ok(doiGroup.mergedKeywords.includes('RIS중복검증'));
   });
 
+  await runTest('T06B', '다른 문헌은 합치지 않고, 애매한 쌍은 확인 필요로 표시', () => {
+    const run = (...rows) => {
+      const out = BibDedup.detectDuplicates(rows.map(([title, author, year, doi], i) => (
+        { id: 'r' + i, title: title, authors: author ? [author] : [], year: year, doi: doi || '' })));
+      return [out.stats.duplicateRecordCount, out.reviewPairs.length];
+    };
+    // 합침
+    assert.deepStrictEqual(run(['가상 에너지 연구', '가상갑', 2023, '10.5555/e.1'], ['가상 에너지 연구', '가상갑', 2024, 'https://doi.org/10.5555/E.1']), [1, 0]);
+    assert.deepStrictEqual(run(['가상 교육 연구', '가상갑', 2024], ['가상 교육 연구', '가상갑', 2024, '10.5555/ed.1']), [1, 0]);
+    // 서로 다른 문헌
+    assert.deepStrictEqual(run(['머리말', '가상갑', 2024], ['머리말', '가상병', 2024]), [0, 0]);
+    assert.deepStrictEqual(run(['가상 고분군 발굴조사 보고서 1', '가상박물관', 2024], ['가상 고분군 발굴조사 보고서 2', '가상박물관', 2024]), [0, 0]);
+    assert.deepStrictEqual(run(['가상 고분군 발굴조사 보고서 Ⅰ', '가상박물관', 2024], ['가상 고분군 발굴조사 보고서 Ⅱ', '가상박물관', 2024]), [0, 0]);
+    // 사람이 확인
+    assert.deepStrictEqual(run(['가상 기후 연구', '가상갑', 2023, '10.5555/pre.1'], ['가상 기후 연구', '가상갑', 2024, '10.5555/jnl.9']), [0, 1]);
+    assert.deepStrictEqual(run(['가상 연례 보고', '가상갑', 2023], ['가상 연례 보고', '가상갑', 2024]), [0, 1]);
+    assert.deepStrictEqual(run(['가상 숲 연구', '가상갑', 2023, '10.5555/f.1'], ['다른 바다 보고', '가상병', 2024, '10.5555/f.1']), [0, 1]);
+    // DOI가 다른 두 문헌을 DOI 없는 기록이 이어 붙이지 않음
+    assert.strictEqual(run(['가상 기후 연구', '가상갑', 2024, '10.5555/a'], ['가상 기후 연구', '가상갑', 2024], ['가상 기후 연구', '가상갑', 2024, '10.5555/c'])[0], 1);
+  });
+
   // T07: Multi-facet Search & Filtering
   await runTest('T07', '저자·연도·제목·학술지·주제·지역별 다중 검색 및 필터링', () => {
     const byRegion = ResearchEngine.filterPapers(dedup.papers, { region: '충청권', duplicateFilter: 'unique_only' });

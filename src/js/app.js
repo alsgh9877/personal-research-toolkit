@@ -17,6 +17,7 @@
     rawPapers: [],
     papers: [],
     duplicateGroups: [],
+    reviewPairs: [],
     dupStats: { totalRecords: 0, uniquePaperCount: 0, duplicateGroupCount: 0, duplicateRecordCount: 0 },
     synthesisOverrides: loadJsonStorage(STORAGE_SYNTHESIS, {}),
     citations: loadJsonStorage(STORAGE_CITATIONS, null) || JSON.parse(JSON.stringify(SampleData.SAMPLE_CITATIONS)),
@@ -85,6 +86,7 @@
     const dedup = BibDedup.detectDuplicates(withOverrides);
     state.papers = dedup.papers;
     state.duplicateGroups = dedup.duplicateGroups;
+    state.reviewPairs = dedup.reviewPairs;
     state.dupStats = dedup.stats;
 
     const badge = document.getElementById('dataset-badge');
@@ -294,11 +296,24 @@
     const intro =
       '<section class="panel" style="margin-bottom:14px;">' +
         '<h2 style="margin:0 0 6px; font-size:16.5px;">서지정보 중복 탐지 리포트</h2>' +
-        '<p style="margin:0; font-size:13px; color:var(--text-muted);">DOI 완전 일치, 정규화 제목·연도 일치, 제1저자·연도·제목 유사도(75%+) 기준으로 중복을 탐지합니다. 원본 레코드는 자동 삭제하지 않습니다.</p>' +
+        '<p style="margin:0; font-size:13px; color:var(--text-muted);">DOI, 제목, 저자, 연도를 함께 보고 중복을 탐지합니다. 비슷하지만 DOI나 연도가 다른 문헌은 합치지 않고 확인 필요로 보여 줍니다. 원본 레코드는 자동 삭제하지 않습니다.</p>' +
+      '</section>';
+
+    const review = !state.reviewPairs.length ? '' :
+      '<section class="panel" style="margin-bottom:12px;">' +
+        '<div style="margin-bottom:8px;"><span class="badge">확인 필요 ' + state.reviewPairs.length + '쌍</span> 합치지 않았습니다. 같은 문헌인지 직접 확인하세요.</div>' +
+        state.reviewPairs.map(function (r) {
+          return '<div style="padding:8px 10px; border-radius:8px; background:var(--surface-alt); margin-bottom:6px; font-size:12.5px;">' +
+            '<strong>' + esc(r.reason) + '</strong><br>' +
+            r.members.map(function (m) {
+              return esc(m.title) + ' · ' + esc((m.authors || []).join(', ') || '-') + ' (' + esc(m.year || '-') + ') · DOI: ' + esc(m.doi || '-');
+            }).join('<br>') +
+          '</div>';
+        }).join('') +
       '</section>';
 
     if (!state.duplicateGroups.length) {
-      return renderKpis() + intro + '<div class="empty-state">탐지된 서지 중복 그룹이 없습니다.</div>';
+      return renderKpis() + intro + review + '<div class="empty-state">탐지된 서지 중복 그룹이 없습니다.</div>';
     }
 
     const cards = state.duplicateGroups.map(function (g) {
@@ -316,7 +331,7 @@
       );
     }).join('');
 
-    return renderKpis() + intro + cards;
+    return renderKpis() + intro + review + cards;
   }
 
   function renderCitationsTab() {
