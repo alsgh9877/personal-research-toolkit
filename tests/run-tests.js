@@ -228,6 +228,27 @@ async function main() {
     });
   });
 
+  await runTest('T_DOMAIN', '실제 유적 표시, 쪽수 줄표, 뒤바뀐 연대 범위', () => {
+    const real = { siteId: 'U1', siteName: '사용자 유적', latitude: 35.2, longitude: 128.9 };
+    const geo = ResearchEngine.exportQgisGeoJson([real].concat(SampleData.SAMPLE_SITES), []);
+    assert.strictEqual(geo.features[0].properties.syntheticNotice, false);
+    assert.ok(geo.features.slice(1).every((f) => f.properties.syntheticNotice === true));
+
+    ['1-20', '1–20', '1—20', '1~20', '1 – 20'].forEach((pages) => {
+      const paper = { id: 'a', title: 't', authors: ['김가상'], pages: pages, topic: 'x', region: 'y' };
+      const ris = ResearchEngine.exportRis([paper]);
+      assert.ok(/^SP  - 1$/m.test(ris) && /^EP  - 20$/m.test(ris), pages);
+      assert.ok(ResearchEngine.exportBibtex([paper]).includes('pages = {1--20}'), pages);
+    });
+
+    const reversed = ResearchEngine.isReversedDateRange;
+    ['BCE 500 ~ BCE 900', 'CE 670 ~ CE 550', 'CE 100 ~ BCE 100', '5세기 ~ 4세기', '기원전 1세기 ~ 기원전 3세기']
+      .forEach((v) => assert.strictEqual(reversed(v), true, v));
+    ['BCE 900 ~ BCE 500', 'BCE 100 ~ CE 100', '3세기 ~ 5세기', '3 ~ 5세기', '4세기 ~ 4세기', '기원전 5 ~ 3세기',
+      '기원전 1세기 ~ 기원후 1세기', '3000 BP ~ 2500 BP', '미상', ''].forEach((v) => assert.strictEqual(reversed(v), false, v));
+    assert.strictEqual(ResearchEngine.validateSite(Object.assign({ dateRange: 'CE 670 ~ CE 550' }, real)).valid, false);
+  });
+
   const passed = results.filter((r) => r.status === 'PASS').length;
   const failed = results.filter((r) => r.status === 'FAIL').length;
   console.log('\n----------------------------------------');

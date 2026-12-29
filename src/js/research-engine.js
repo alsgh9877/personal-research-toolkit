@@ -141,6 +141,49 @@
     };
   }
 
+  /** Only bundled sample sites are synthetic; user records never are by default. */
+  function isSyntheticSite(site) {
+    return site.synthetic === true || /^SITE-S\d+$/.test(String(site.siteId || ''));
+  }
+
+  /** Split a page range written with a hyphen, en dash, em dash or tilde. */
+  function splitPages(pages) {
+    const parts = String(pages).split(/\s*[-\u2010-\u2015~\u223C\uFF5E]+\s*/).filter(Boolean);
+    return { start: parts[0] || '', end: parts[1] || '' };
+  }
+
+  const ERA_BCE = /BCE|BC|기원전|B\.C\./i;
+  const ERA_CE = /CE|AD|기원후|서기|A\.D\./i;
+
+  /** Parse one side of a date range into [earliest, latest] years (BCE negative). */
+  function parseDateBound(text) {
+    const m = /(\d+)\s*(세기|C\b)?/.exec(text);
+    if (!m) return null;
+    const bce = ERA_BCE.test(text);
+    const n = Number(m[1]);
+    if (m[2]) return bce ? [-n * 100, -(n - 1) * 100 - 1] : [(n - 1) * 100 + 1, n * 100];
+    return bce ? [-n, -n] : [n, n];
+  }
+
+  /** True when both ends are readable and the start is later than the end. */
+  function isReversedDateRange(range) {
+    const text = String(range || '').trim();
+    if (!text || /BP/i.test(text)) return false;
+    const sides = text.split(/\s*[~\u223C\uFF5E\u2013\u2014]\s*/);
+    if (sides.length !== 2) return false;
+    const startBce = ERA_BCE.test(sides[0]);
+    const end = parseDateBound(sides[1]);
+    const start = parseDateBound(sides[0]);
+    if (!start || !end) return false;
+    // "기원전 5 ~ 3세기": the end inherits both the era and the century unit.
+    if (startBce && !ERA_BCE.test(sides[1]) && !ERA_CE.test(sides[1])) return false;
+    if (/세기/.test(sides[1]) && !/세기/.test(sides[0])) {
+      const unified = parseDateBound(sides[0] + '세기');
+      return unified[0] > end[1];
+    }
+    return start[0] > end[1];
+  }
+
   /**
    * Validate archaeological/historical site coordinate record (EPSG:4326).
    */
@@ -151,6 +194,7 @@
     const lon = Number(site.longitude);
     if (isNaN(lat) || lat < -90 || lat > 90) errors.push('위도(latitude)는 -90 ~ 90 범위의 숫자여야 합니다.');
     if (isNaN(lon) || lon < -180 || lon > 180) errors.push('경도(longitude)는 -180 ~ 180 범위의 숫자여야 합니다.');
+    if (isReversedDateRange(site.dateRange)) errors.push('절대연대 범위의 시작이 끝보다 늦습니다.');
     return { valid: errors.length === 0, errors: errors };
   }
 
@@ -227,7 +271,7 @@
               return paperMap.has(id) ? paperMap.get(id).title : id;
             }),
             notes: s.notes || '',
-            syntheticNotice: true
+            syntheticNotice: isSyntheticSite(s)
           }
         };
       });
@@ -365,9 +409,9 @@
         if (p.volume) lines.push('VL  - ' + p.volume);
         if (p.issue) lines.push('IS  - ' + p.issue);
         if (p.pages) {
-          const spEp = p.pages.split('-');
-          lines.push('SP  - ' + spEp[0].trim());
-          if (spEp[1]) lines.push('EP  - ' + spEp[1].trim());
+          const range = splitPages(p.pages);
+          lines.push('SP  - ' + range.start);
+          if (range.end) lines.push('EP  - ' + range.end);
         }
         if (p.doi) lines.push('DO  - ' + p.doi);
         if (p.url) lines.push('UR  - ' + p.url);
@@ -397,7 +441,7 @@
         if (p.journal) fields.push('  journal = {' + p.journal + '}');
         if (p.volume) fields.push('  volume = {' + p.volume + '}');
         if (p.issue) fields.push('  number = {' + p.issue + '}');
-        if (p.pages) fields.push('  pages = {' + p.pages.replace('-', '--') + '}');
+        if (p.pages) fields.push('  pages = {' + [splitPages(p.pages).start, splitPages(p.pages).end].filter(Boolean).join('--') + '}');
         if (p.doi) fields.push('  doi = {' + p.doi + '}');
         if (p.topic) fields.push('  topic = {' + p.topic + '}');
         if (p.region) fields.push('  region = {' + p.region + '}');
@@ -468,6 +512,7 @@
     filterPapers: filterPapers,
     analyzeCitationGraph: analyzeCitationGraph,
     validateSite: validateSite,
+    isReversedDateRange: isReversedDateRange,
     exportQgisCsv: exportQgisCsv,
     exportQgisGeoJson: exportQgisGeoJson,
     generateLiteratureMatrix: generateLiteratureMatrix,
