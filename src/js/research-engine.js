@@ -157,7 +157,7 @@
 
   /** Parse one side of a date range into [earliest, latest] years (BCE negative). */
   function parseDateBound(text) {
-    const m = /(\d+)\s*(세기|C\b)?/.exec(text);
+    const m = /(\d+)\s*(세기|C\b)?/.exec(text.replace(/(\d),(?=\d{3})/g, '$1'));
     if (!m) return null;
     const bce = ERA_BCE.test(text);
     const n = Number(m[1]);
@@ -172,6 +172,12 @@
     const sides = text.split(/\s*[~\u223C\uFF5E\u2013\u2014]\s*/);
     if (sides.length !== 2) return false;
     const startBce = ERA_BCE.test(sides[0]);
+    if (!startBce && !ERA_CE.test(sides[0]) && ERA_BCE.test(sides[1])) {
+      // "1200 ~ 900 cal BC", "4 ~ 3세기 BC": a trailing era covers both ends.
+      // With a leading era ("100 ~ 기원전 50") the start is ambiguous, so it is not judged.
+      if (!/(?:BCE|BC|B\.C\.?)\s*$/i.test(sides[1])) return false;
+      sides[0] += (/세기|C\s/.test(sides[1].replace(/BCE|BC|B\.C\.?/gi, '')) && !/세기/.test(sides[0]) ? '세기' : '') + ' BC';
+    }
     const end = parseDateBound(sides[1]);
     const start = parseDateBound(sides[0]);
     if (!start || !end) return false;

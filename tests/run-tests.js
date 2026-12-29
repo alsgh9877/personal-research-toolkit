@@ -242,10 +242,12 @@ async function main() {
     });
 
     const reversed = ResearchEngine.isReversedDateRange;
-    ['BCE 500 ~ BCE 900', 'CE 670 ~ CE 550', 'CE 100 ~ BCE 100', '5세기 ~ 4세기', '기원전 1세기 ~ 기원전 3세기']
+    ['BCE 500 ~ BCE 900', 'CE 670 ~ CE 550', 'CE 100 ~ BCE 100', '5세기 ~ 4세기', '기원전 1세기 ~ 기원전 3세기',
+      '900 ~ 1200 cal BC', 'BC 900 ~ BC 1,200', '3 ~ 4세기 BC']
       .forEach((v) => assert.strictEqual(reversed(v), true, v));
     ['BCE 900 ~ BCE 500', 'BCE 100 ~ CE 100', '3세기 ~ 5세기', '3 ~ 5세기', '4세기 ~ 4세기', '기원전 5 ~ 3세기',
-      '기원전 1세기 ~ 기원후 1세기', '3000 BP ~ 2500 BP', '미상', ''].forEach((v) => assert.strictEqual(reversed(v), false, v));
+      '기원전 1세기 ~ 기원후 1세기', '3000 BP ~ 2500 BP', '1200 ~ 900 BC', '1,200~900 cal BC',
+      'BC 1,200 ~ BC 900', '4 ~ 3세기 BC', '1200 ~ 900 B.C.', '100 ~ 기원전 50', '미상', ''].forEach((v) => assert.strictEqual(reversed(v), false, v));
     assert.strictEqual(ResearchEngine.validateSite(Object.assign({ dateRange: 'CE 670 ~ CE 550' }, real)).valid, false);
   });
 
