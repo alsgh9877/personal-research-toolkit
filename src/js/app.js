@@ -9,12 +9,15 @@
   const STORAGE_SYNTHESIS = 'prt_synthesis_overrides_v1';
   const STORAGE_CITATIONS = 'prt_citations_v1';
   const STORAGE_SITES = 'prt_sites_v1';
+  const STORAGE_PAPERS = 'prt_papers_v1';
+  const SAVE_FAILED = '브라우저에 저장하지 못했습니다. 새로고침하면 사라지니 JSON으로 내보내 두세요.';
 
   const { BibParsers, BibDedup, ResearchEngine, SampleData } = window.PRT;
 
   const state = {
     activeTab: 'bibliography', // bibliography | duplicates | citations | sites | matrix
     rawPapers: [],
+    showingSample: false,
     papers: [],
     duplicateGroups: [],
     reviewPairs: [],
@@ -50,10 +53,41 @@
     }
   }
 
-  function saveJsonStorage(key, value) {
+  // entries: [[key, value], ...]. 하나라도 실패하면 이미 쓴 값까지 이전으로 되돌리고 false를 돌려준다.
+  function saveJsonStorage(entries) {
+    const before = [];
     try {
-      localStorage.setItem(key, JSON.stringify(value));
-    } catch (e) {}
+      entries.forEach(function (entry) {
+        before.push([entry[0], localStorage.getItem(entry[0])]);
+        localStorage.setItem(entry[0], JSON.stringify(entry[1]));
+      });
+      return true;
+    } catch (e) {
+      try {
+        before.forEach(function (entry) { localStorage.removeItem(entry[0]); });
+        before.forEach(function (entry) { if (entry[1] !== null) localStorage.setItem(entry[0], entry[1]); });
+      } catch (ignored) {}
+      return false;
+    }
+  }
+
+  function loadSavedPapers() {
+    const saved = loadJsonStorage(STORAGE_PAPERS, null);
+    const valid = saved && Array.isArray(saved.papers) && saved.papers.length &&
+      saved.papers.every(function (p) { return p && typeof p === 'object' && p.id; });
+    return valid ? saved : null;
+  }
+
+  function restorePapers() {
+    const saved = loadSavedPapers();
+    if (!saved) return false;
+    state.rawPapers = saved.papers;
+    state.datasetLabel = String(saved.label || '로컬 가져온 파일');
+    state.showingSample = false;
+    recompute();
+    renderAll();
+    toast('저장해 둔 연구자료 ' + saved.papers.length + '편을 다시 불러왔습니다.');
+    return true;
   }
 
   function esc(str) {
@@ -65,13 +99,13 @@
       .replace(/'/g, '&#39;');
   }
 
-  function toast(msg) {
+  function toast(msg, failed) {
     const el = document.getElementById('toast');
     if (!el) return;
     el.textContent = msg;
     el.classList.add('show');
     clearTimeout(toast._t);
-    toast._t = setTimeout(function () { el.classList.remove('show'); }, 2500);
+    toast._t = setTimeout(function () { el.classList.remove('show'); }, failed ? 8000 : 2500);
   }
 
   function recompute() {
@@ -116,6 +150,7 @@
       state.datasetLabel = '합성 데이터 (CSV+RIS+BibTeX+CSL-JSON)';
     }
     state.rawPapers = papers;
+    state.showingSample = true;
     recompute();
     renderAll();
     toast(state.datasetLabel + ' ' + papers.length + '건을 불러왔습니다.');
@@ -158,19 +193,29 @@
     }
 
     if (importedPapers.length) {
-      state.rawPapers = appendMode ? state.rawPapers.concat(importedPapers) : importedPapers;
+      // 샘플을 보는 중에 추가하면 저장해 둔 자료 뒤에 붙인다. 화면의 샘플로 저장분을 덮지 않는다.
+      const saved = state.showingSample ? loadSavedPapers() : null;
+      const base = saved ? saved.papers : state.rawPapers;
+      state.rawPapers = appendMode ? base.concat(importedPapers) : importedPapers;
+      state.showingSample = false;
       if (importedSites.length) {
         state.sites = appendMode ? state.sites.concat(importedSites) : importedSites;
-        saveJsonStorage(STORAGE_SITES, state.sites);
       }
       if (importedCitations.length) {
         state.citations = appendMode ? state.citations.concat(importedCitations) : importedCitations;
-        saveJsonStorage(STORAGE_CITATIONS, state.citations);
       }
       state.datasetLabel = '로컬 가져온 파일 (' + files.map(function (f) { return f.name; }).join(', ') + ')';
+      const entries = [[STORAGE_PAPERS, { label: state.datasetLabel, papers: state.rawPapers }]];
+      if (importedSites.length) entries.push([STORAGE_SITES, state.sites]);
+      if (importedCitations.length) entries.push([STORAGE_CITATIONS, state.citations]);
+      const ok = saveJsonStorage(entries);
       recompute();
       renderAll();
-      toast('총 ' + importedPapers.length + '편의 연구자료를 가져왔습니다.');
+      if (ok) toast('총 ' + importedPapers.length + '편의 연구자료를 가져왔습니다.');
+      else {
+        logs.push('<strong>저장 실패</strong>: ' + esc(SAVE_FAILED));
+        toast('가져온 자료를 ' + SAVE_FAILED, true);
+      }
     }
 
     const logEl = document.getElementById('import-log');
@@ -610,14 +655,17 @@
     });
 
     document.getElementById('btn-reset-local').addEventListener('click', function () {
+      if (!window.confirm('가져온 논문, 분석 기록, 인용 관계, 유적을 이 브라우저에서 모두 지우고 샘플로 되돌릴까요?')) return;
+      try {
+        [STORAGE_PAPERS, STORAGE_SYNTHESIS, STORAGE_CITATIONS, STORAGE_SITES].forEach(function (key) { localStorage.removeItem(key); });
+      } catch (e) {
+        toast('브라우저 저장 공간에 접근하지 못해 초기화하지 못했습니다.', true);
+        return;
+      }
       state.synthesisOverrides = {};
       state.citations = JSON.parse(JSON.stringify(SampleData.SAMPLE_CITATIONS));
       state.sites = JSON.parse(JSON.stringify(SampleData.SAMPLE_SITES));
-      saveJsonStorage(STORAGE_SYNTHESIS, {});
-      saveJsonStorage(STORAGE_CITATIONS, state.citations);
-      saveJsonStorage(STORAGE_SITES, state.sites);
-      recompute();
-      renderAll();
+      loadSample('all');
       toast('로컬 편집 상태를 초기화했습니다.');
     });
 
@@ -630,11 +678,12 @@
         methods: document.getElementById('syn-methods').value.trim(),
         limitations: document.getElementById('syn-limitations').value.trim()
       };
-      saveJsonStorage(STORAGE_SYNTHESIS, state.synthesisOverrides);
+      const ok = saveJsonStorage([[STORAGE_SYNTHESIS, state.synthesisOverrides]]);
       document.getElementById('modal-synthesis').classList.remove('open');
       recompute();
       renderAll();
-      toast('논문 핵심 분석 기록을 로컬에 저장했습니다.');
+      if (ok) toast('논문 핵심 분석 기록을 로컬에 저장했습니다.');
+      else toast('분석 기록을 ' + SAVE_FAILED, true);
     });
 
     document.body.addEventListener('click', function (e) {
@@ -727,9 +776,10 @@
           relationType: String(fd.get('relationType') || 'cites'),
           note: String(fd.get('note') || '').trim()
         });
-        saveJsonStorage(STORAGE_CITATIONS, state.citations);
+        const ok = saveJsonStorage([[STORAGE_CITATIONS, state.citations]]);
         renderAll();
-        toast('상호 참조 관계를 추가했습니다.');
+        if (ok) toast('상호 참조 관계를 추가했습니다.');
+        else toast('인용 관계를 ' + SAVE_FAILED, true);
       } else if (e.target.id === 'form-add-site') {
         e.preventDefault();
         const fd = new FormData(e.target);
@@ -750,15 +800,16 @@
         const check = ResearchEngine.validateSite(site);
         if (!check.valid) { toast(check.errors.join(' ')); return; }
         state.sites.push(site);
-        saveJsonStorage(STORAGE_SITES, state.sites);
+        const ok = saveJsonStorage([[STORAGE_SITES, state.sites]]);
         renderAll();
-        toast('유적 좌표 데이터를 추가했습니다.');
+        if (ok) toast('유적 좌표 데이터를 추가했습니다.');
+        else toast('유적을 ' + SAVE_FAILED, true);
       }
     });
   }
 
   document.addEventListener('DOMContentLoaded', function () {
     bindEvents();
-    loadSample('all');
+    if (!restorePapers()) loadSample('all');
   });
 })();

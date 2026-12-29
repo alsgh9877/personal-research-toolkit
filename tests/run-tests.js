@@ -9,6 +9,7 @@
 const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
+const vm = require('vm');
 
 const ROOT = path.resolve(__dirname, '..');
 const BibParsers = require(path.join(ROOT, 'src/js/bib-parsers.js'));
@@ -270,6 +271,139 @@ async function main() {
       '기원전 1세기 ~ 기원후 1세기', '3000 BP ~ 2500 BP', '1200 ~ 900 BC', '1,200~900 cal BC',
       'BC 1,200 ~ BC 900', '4 ~ 3세기 BC', '1200 ~ 900 B.C.', '100 ~ 기원전 50', '미상', ''].forEach((v) => assert.strictEqual(reversed(v), false, v));
     assert.strictEqual(ResearchEngine.validateSite(Object.assign({ dateRange: 'CE 670 ~ CE 550' }, real)).valid, false);
+  });
+
+  // 가상 화면으로 app.js를 실행한다. 같은 store로 다시 열면 새로고침과 같다.
+  function openApp(store, opts) {
+    const o = Object.assign({ mode: 'append' }, opts);
+    const els = {};
+    const makeEl = () => {
+      const on = {};
+      return {
+        value: '', textContent: '', innerHTML: '', style: {}, classList: { add() {}, remove() {}, toggle() {}, contains: () => false },
+        addEventListener: (t, f) => { (on[t] = on[t] || []).push(f); },
+        fire: (t, e) => (on[t] || []).map((f) => f(e)),
+        setAttribute() {}, getAttribute: () => null, querySelectorAll: () => [], querySelector: () => null, closest: () => null
+      };
+    };
+    const body = makeEl();
+    let ready;
+    const document = {
+      body, documentElement: makeEl(),
+      getElementById: (id) => els[id] || (els[id] = makeEl()),
+      querySelectorAll: () => [],
+      querySelector: (s) => (s.includes('import-mode') ? { value: o.mode } : null),
+      createElement: makeEl,
+      addEventListener: (t, f) => { if (t === 'DOMContentLoaded') ready = f; }
+    };
+    const localStorage = {
+      getItem: (k) => (k in store ? store[k] : null),
+      setItem: (k, v) => {
+        if (o.failKeys && o.failKeys.includes(k) && v !== o.allow) throw new Error('QuotaExceededError');
+        store[k] = String(v);
+      },
+      removeItem: (k) => { delete store[k]; }
+    };
+    const window = { PRT: { BibParsers, BibDedup, ResearchEngine, SampleData }, confirm: () => o.confirm !== false };
+    class FormData { constructor(f) { this.f = f; } get(k) { return k in this.f.fields ? this.f.fields[k] : null; } }
+    const context = { window, document, localStorage, FormData, navigator: {}, setTimeout: () => 0, clearTimeout() {}, console };
+    vm.runInNewContext(fs.readFileSync(path.join(ROOT, 'src/js/app.js'), 'utf8'), context);
+    ready();
+    const nav = () => [...document.getElementById('desktop-nav').innerHTML.matchAll(/nav-badge">([^<]*)</g)].map((m) => m[1]);
+    return {
+      store, opts: o,
+      toast: () => document.getElementById('toast').textContent,
+      label: () => document.getElementById('dataset-badge').textContent,
+      counts: () => ({ papers: Number(nav()[0].split('/')[1]), citations: Number(nav()[2]), sites: Number(nav()[3]) }),
+      main: () => Object.values(els).map((e) => e.innerHTML).join('\n'),
+      importFile: async (name, text) => {
+        const files = [{ name, text: async () => text }];
+        await Promise.all(document.getElementById('file-dropzone').fire('drop', { preventDefault() {}, dataTransfer: { files } }));
+      },
+      submit: (id, fields) => body.fire('submit', { preventDefault() {}, target: { id, fields } }),
+      note: (id, text) => {
+        document.getElementById('syn-paper-id').value = id;
+        document.getElementById('syn-claims').value = text;
+        document.getElementById('form-synthesis').fire('submit', { preventDefault() {} });
+      },
+      reset: () => document.getElementById('btn-reset-local').fire('click', {}),
+      backup: () => { document.getElementById('btn-open-export').fire('click', {}); return document.getElementById('export-preview').textContent; }
+    };
+  }
+
+  const NEW_RIS = 'TY  - JOUR\nTI  - 가상 고분군 토기 편년\nAU  - 김가상\nPY  - 2021\nJO  - 가상고고학보\nER  - \n';
+  const NEW_SITE = { siteName: '가상 유적', region: '가상도', latitude: '35.2', longitude: '128.9', period: '삼국', dateRange: '5세기 ~ 6세기', siteType: '고분' };
+  const NEW_CITATION = { sourceId: 'a', targetId: 'b', relationType: 'cites', note: '' };
+  const FAILED = /저장하지 못했습니다.*새로고침하면 사라지니 JSON으로/;
+
+  await runTest('T_RESTORE', '가져온 논문을 새로고침·다시 열기 뒤에 복원', async () => {
+    const store = {};
+    const first = openApp(store, { mode: 'replace' });
+    await first.importFile('가상.ris', NEW_RIS);
+    assert.strictEqual(first.toast(), '총 1편의 연구자료를 가져왔습니다.');
+    for (let i = 0; i < 2; i++) {
+      const again = openApp(store);
+      assert.strictEqual(again.counts().papers, 1);
+      assert.ok(again.main().includes('가상 고분군 토기 편년'));
+      assert.ok(again.label().includes('가상.ris'));
+    }
+    const more = openApp(store);
+    await more.importFile('둘째.ris', NEW_RIS.replace('토기 편년', '석실 구조'));
+    assert.strictEqual(openApp(store).counts().papers, 2);
+
+    ['{', '{"papers":"x"}', '{"papers":[null]}', '[]'].forEach((broken) => {
+      assert.ok(openApp({ prt_papers_v1: broken }).label().includes('합성 데이터'), broken);
+    });
+    const kept = Object.assign({}, store);
+    openApp(kept, { confirm: false }).reset();
+    assert.strictEqual(openApp(kept).counts().papers, 2);
+    openApp(store).reset();
+    assert.ok(openApp(store).label().includes('합성 데이터'));
+  });
+
+  await runTest('T_SAVE_FAIL', '논문·유적·인용·분석 기록 저장 실패 시 실패 알림', async () => {
+    const backup = openApp({}).backup();
+    for (const key of ['prt_papers_v1', 'prt_sites_v1', 'prt_citations_v1']) {
+      const store = {};
+      const before = openApp(store, { mode: 'replace' });
+      await before.importFile('가상.ris', NEW_RIS);
+      before.submit('form-add-site', NEW_SITE);
+      const saved = Object.assign({}, store);
+      const app = openApp(store, { mode: 'append', failKeys: [key], allow: saved[key] });
+      await app.importFile('백업.json', backup);
+      assert.ok(FAILED.test(app.toast()), key + ': ' + app.toast());
+      assert.deepStrictEqual(store, saved, key + ': 일부만 저장됨');
+    }
+    const site = openApp({}, { failKeys: ['prt_sites_v1'] });
+    site.submit('form-add-site', NEW_SITE);
+    assert.ok(FAILED.test(site.toast()), site.toast());
+    const cite = openApp({}, { failKeys: ['prt_citations_v1'] });
+    cite.submit('form-add-citation', NEW_CITATION);
+    assert.ok(FAILED.test(cite.toast()), cite.toast());
+    const note = openApp({}, { failKeys: ['prt_synthesis_overrides_v1'] });
+    note.note('a', '가상 주장');
+    assert.ok(FAILED.test(note.toast()), note.toast());
+
+    const fine = openApp({});
+    fine.submit('form-add-site', NEW_SITE);
+    assert.strictEqual(fine.toast(), '유적 좌표 데이터를 추가했습니다.');
+    fine.submit('form-add-citation', NEW_CITATION);
+    assert.strictEqual(fine.toast(), '상호 참조 관계를 추가했습니다.');
+  });
+
+  await runTest('T_BACKUP', '화면에서 JSON 백업 내보내기·가져오기·다시 열기 왕복', async () => {
+    const source = openApp({});
+    source.submit('form-add-site', NEW_SITE);
+    source.submit('form-add-citation', NEW_CITATION);
+    const backup = source.backup();
+    const store = {};
+    const target = openApp(store, { mode: 'replace' });
+    await target.importFile('백업.json', backup);
+    assert.deepStrictEqual(target.counts(), source.counts());
+    const reopened = openApp(store);
+    assert.deepStrictEqual(reopened.counts(), source.counts());
+    const plain = (text) => { const d = JSON.parse(text); return [d.papers, d.sites, d.citations].map((x) => JSON.stringify(x)); };
+    assert.deepStrictEqual(plain(reopened.backup()), plain(target.backup()));
   });
 
   const passed = results.filter((r) => r.status === 'PASS').length;
