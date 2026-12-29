@@ -42,7 +42,7 @@
 personal-research-toolkit/
 ├── index.html                  # 무서버 로컬 실행 엔트리포인트
 ├── README.md                   # 프로젝트 개요 및 공개 라이브러리 검토
-├── TEST_REPORT.md              # 자동화 테스트 결과 (14/14 PASS)
+├── TEST_REPORT.md              # 자동화 테스트 결과 (19/19 PASS)
 ├── INTEGRATION_GUIDE.md        # 기존 연구자료·Zotero·QGIS·연구 JSON 통합 가이드
 ├── samples/                    # 100% 합성 고고학·역사학 샘플 5종
 │   ├── research_sample.xlsx    # 실제 Excel 워크북
@@ -61,7 +61,7 @@ personal-research-toolkit/
 │       ├── sample-data.js      # 내장 합성 연구 데이터셋
 │       └── app.js              # UI 컨트롤러 및 로컬 상태 관리
 └── tests/
-    └── run-tests.js            # 무의존 Node.js 자동화 테스트 (14개 케이스)
+    └── run-tests.js            # 무의존 Node.js 자동화 테스트 (19개 케이스)
 ```
 
 ## 실행 및 테스트 방법

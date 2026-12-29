@@ -15,7 +15,7 @@
   'use strict';
 
   const SCHEMA_VERSION = 'personal-ai-os.research.v1';
-  const MODULE_VERSION = '1.0.0';
+  const MODULE_VERSION = '1.0.1';
 
   const RELATION_LABELS = {
     cites: '인용 (Cites)',
